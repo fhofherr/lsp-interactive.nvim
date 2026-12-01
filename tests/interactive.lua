@@ -29,7 +29,7 @@ local function start_server(name, capabilities, reply)
             end
             if method == "initialize" then
               eq(
-                { "string", "enum", "file", "lazyEnum" },
+                { "string", "enum", "file", "lazyEnum", "bool", "number" },
                 params.capabilities.experimental.interactiveResolve.inputTypes
               )
               callback(nil, { capabilities = capabilities }, request_id)
@@ -97,7 +97,7 @@ local client = start_server("interactive-test", {
           id = "label",
           description = "Label",
           type = { kind = "string" },
-          required = false,
+          required = true,
           default = "initial",
           error = error_message,
         },
@@ -108,7 +108,7 @@ local client = start_server("interactive-test", {
             kind = "enum",
             entries = { { value = "first", description = "First" }, { value = "second", description = "Second" } },
           },
-          required = false,
+          required = true,
           default = "first",
         },
       },
@@ -429,3 +429,99 @@ end
 eq({ "", "draft", "Reader", "Reader" }, queries)
 eq(4, search_resolves)
 eq(1, search_executions)
+
+local typed_fields = {
+  { id = "enabled", description = "Enabled", type = { kind = "bool" }, required = true, default = false },
+  { id = "label", description = "Label", type = { kind = "string" }, required = false, default = "untouched" },
+  { id = "visible", description = "Visible", type = { kind = "bool" }, required = false, default = true },
+  { id = "offset", description = "Offset", type = { kind = "number" }, required = true, default = 5 },
+}
+local typed_answers = {
+  { id = "enabled", value = false },
+  { id = "visible", value = true },
+  { id = "offset", value = 0 },
+}
+local typed_final = vim.deepcopy(typed_answers)
+typed_final[3].value = -2.5
+local typed_resolves, typed_executions = 0, 0
+local typed_client = start_server("typed-test", {
+  executeCommandProvider = { commands = { "test.typed", "test.optional" } },
+  experimental = { interactiveResolveProvider = { kinds = { "command" } } },
+}, function(method, params)
+  eq(nil, params.formFields)
+  if method == "command/resolve" then
+    typed_resolves = typed_resolves + 1
+    if params.command == "test.optional" then
+      if params.formAnswers then
+        eq({}, params.formAnswers)
+        return params
+      end
+      return { command = params.command, formFields = { typed_fields[2] } }
+    end
+    if vim.deep_equal(typed_final, params.formAnswers) then
+      return params
+    end
+    local fields = vim.deepcopy(typed_fields)
+    local suggestions = { { id = "visible", value = false } }
+    if params.formAnswers then
+      eq(typed_answers, params.formAnswers)
+      fields[4].error = "Must not be zero"
+      suggestions = { { id = "enabled", value = true } }
+    end
+    return { command = params.command, formFields = fields, formAnswers = suggestions }
+  end
+  eq("workspace/executeCommand", method)
+  eq(params.command == "test.optional" and {} or typed_final, params.formAnswers)
+  typed_executions = typed_executions + 1
+end)
+
+local selections = {
+  { "Enabled", { "Yes", "No" }, 2, "No (default)" },
+  { "Label", { "Answer", "Skip" }, 2 },
+  { "Visible", { "Answer", "Skip" }, 1 },
+  { "Visible", { "Yes", "No" }, 1, "No (default)" },
+  { "Label", { "Answer", "Skip" }, 2 }, -- Submit a form with no answers.
+  { "Label", { "Answer", "Skip" } }, -- Cancel an optional field instead of skipping.
+  { "Enabled", { "Yes", "No" } }, -- Cancel a boolean instead of answering No.
+}
+local selections_seen = 0
+---@diagnostic disable-next-line: duplicate-set-field
+vim.ui.select = function(items, opts, callback)
+  selections_seen = selections_seen + 1
+  local expected = assert(selections[selections_seen], "Unexpected selection prompt")
+  eq(expected[1], opts.prompt)
+  eq(expected[2], items)
+  if expected[4] then
+    eq("Yes", opts.format_item(items[1]))
+    eq(expected[4], opts.format_item(items[2]))
+  end
+  local index = expected[3]
+  callback(items[index], index)
+end
+
+local numbers = {
+  { "Offset: ", "5", "not a number" },
+  { "Enter a finite number. Offset: ", "not a number", "1e9999" },
+  { "Enter a finite number. Offset: ", "1e9999", "0" },
+  { "Offset (Must not be zero): ", "0", "-2.5" },
+}
+local numbers_seen = 0
+---@diagnostic disable-next-line: duplicate-set-field
+vim.ui.input = function(opts, callback)
+  numbers_seen = numbers_seen + 1
+  local expected = assert(numbers[numbers_seen], "Unexpected number prompt")
+  eq(expected[1], opts.prompt)
+  eq(expected[2], opts.default)
+  callback(expected[3])
+end
+
+for attempt, name in ipairs({ "typed", "optional", "optional", "typed" }) do
+  typed_client:exec_cmd({ command = "test." .. name, title = "Typed fields" })
+  wait_for(function()
+    return selections_seen == attempt + 3 and typed_executions == math.min(attempt, 2)
+  end)
+end
+eq(#numbers, numbers_seen)
+eq(#selections, selections_seen)
+eq(7, typed_resolves)
+eq(2, typed_executions)

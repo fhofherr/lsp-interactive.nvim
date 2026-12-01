@@ -52,10 +52,15 @@ edits.
 ## Language server support
 
 The plugin advertises text (`string`), static choice (`enum`), path (`file`),
-and searchable choice (`lazyEnum`) prompts for clients started through
-`vim.lsp.enable()`. It uses the experimental LSP capability and does not require
-`gopls`. Servers without interactive command resolution keep Neovim's normal
-command behavior.
+searchable choice (`lazyEnum`), boolean (`bool`), and number (`number`) prompts
+for clients started through `vim.lsp.enable()`. It uses the experimental LSP
+capability and does not require `gopls`. Servers without interactive command
+resolution keep Neovim's normal command behavior.
+
+For boolean fields, choose **Yes** or **No**. For number fields, enter a finite
+number, such as `0` or `-2.5`. For an optional field, choose **Answer** to enter
+a value or **Skip** to leave the field unanswered. Canceling a prompt stops the
+entire action.
 
 For Go's **Add methods to implement an interface** action, place the cursor on
 a type declaration and select the action from the code-action menu. Enter an

@@ -5,7 +5,9 @@ local attached = setmetatable({}, { __mode = "k" })
 --- Return the capabilities to merge into a manually started LSP client.
 ---@return lsp.ClientCapabilities
 function M.capabilities()
-  return { experimental = { interactiveResolve = { inputTypes = { "string", "enum", "file", "lazyEnum" } } } }
+  return {
+    experimental = { interactiveResolve = { inputTypes = { "string", "enum", "file", "lazyEnum", "bool", "number" } } },
+  }
 end
 
 ---@class LspInteractive.FieldType
@@ -20,7 +22,7 @@ end
 ---@field description string
 ---@field type LspInteractive.FieldType
 ---@field required? boolean
----@field default? string
+---@field default? string|boolean|number
 ---@field error? string
 
 ---@class LspInteractive.Entry
@@ -29,7 +31,7 @@ end
 
 ---@class LspInteractive.Answer
 ---@field id string
----@field value string
+---@field value string|boolean|number
 
 ---@param client vim.lsp.Client
 ---@param bufnr integer
@@ -92,32 +94,29 @@ end
 
 ---@param client vim.lsp.Client
 ---@param bufnr integer
----@param field LspInteractive.Field
----@param value string?
----@param done fun(value: string?) A nil value cancels the command.
-local function prompt_field(client, bufnr, field, value, done)
-  local prompt = field.description
-  if field.error and field.error ~= "" then
-    prompt = prompt .. " (" .. field.error .. ")"
-  end
-
-  if field.type.kind == "string" then
-    vim.ui.input({ prompt = prompt .. ": ", default = value }, done)
-  elseif field.type.kind == "file" then
-    if value and value:match("^file:") then
-      value = vim.uri.to_fname(value)
+---@param field_type LspInteractive.FieldType
+---@param prompt string
+---@param value string|boolean|number|nil
+---@param done fun(value: string|boolean|number|nil) A nil value cancels the command.
+local function prompt_value(client, bufnr, field_type, prompt, value, done)
+  local text = type(value) == "string" and value or nil
+  if field_type.kind == "string" then
+    vim.ui.input({ prompt = prompt .. ": ", default = text }, done)
+  elseif field_type.kind == "file" then
+    if text and text:match("^file:") then
+      text = vim.uri.to_fname(text)
     end
     -- FileType.Directory is bit 2. A field that also allows files uses file completion.
-    local completion = field.type.type == 2 and "dir" or "file"
-    vim.ui.input({ prompt = prompt .. ": ", default = value, completion = completion }, function(path)
+    local completion = field_type.type == 2 and "dir" or "file"
+    vim.ui.input({ prompt = prompt .. ": ", default = text, completion = completion }, function(path)
       if not path or path == "" then
         done(nil)
         return
       end
       done(vim.uri.from_fname(vim.fn.fnamemodify(path, ":p")))
     end)
-  elseif field.type.kind == "enum" then
-    vim.ui.select(field.type.entries or {}, {
+  elseif field_type.kind == "enum" then
+    vim.ui.select(field_type.entries or {}, {
       prompt = prompt,
       format_item = function(entry)
         return entry.description
@@ -125,10 +124,39 @@ local function prompt_field(client, bufnr, field, value, done)
     }, function(choice)
       done(choice and choice.value)
     end)
-  elseif field.type.kind == "lazyEnum" then
-    prompt_search(client, bufnr, field.type, prompt, value, done)
+  elseif field_type.kind == "lazyEnum" then
+    prompt_search(client, bufnr, field_type, prompt, text, done)
+  elseif field_type.kind == "bool" then
+    vim.ui.select({ "Yes", "No" }, {
+      prompt = prompt,
+      format_item = function(choice)
+        return value == (choice == "Yes") and choice .. " (default)" or choice
+      end,
+    }, function(choice)
+      if choice == nil then
+        done(nil)
+      else
+        done(choice == "Yes")
+      end
+    end)
+  elseif field_type.kind == "number" then
+    local function ask(default, label)
+      vim.ui.input({ prompt = label .. ": ", default = default }, function(input)
+        if input == nil or not is_active(client, bufnr) then
+          done(nil)
+          return
+        end
+        local number = tonumber(input)
+        if number and number > -math.huge and number < math.huge then
+          done(number)
+        else
+          ask(input, "Enter a finite number. " .. prompt)
+        end
+      end)
+    end
+    ask(type(value) == "number" and tostring(value) or nil, prompt)
   else
-    vim.notify("Unsupported interactive LSP field: " .. field.type.kind, vim.log.levels.ERROR)
+    vim.notify("Unsupported interactive LSP field: " .. field_type.kind, vim.log.levels.ERROR)
     done(nil)
   end
 end
@@ -163,17 +191,34 @@ local function prompt_form(client, bufnr, fields, previous_fields, previous_answ
   end
 
   local answers, defaults, pending = {}, {}, {}
+  local retained = 0
   for index, field in ipairs(fields) do
-    local value = same_field(field, old_fields[field.id]) and submitted[field.id] or nil
-    defaults[index] = suggested[field.id] or value or field.default
-    if value ~= nil and (not field.error or field.error == "") then
-      answers[index] = { id = field.id, value = value }
+    local unchanged = same_field(field, old_fields[field.id])
+    local value
+    if unchanged then
+      value = submitted[field.id]
+    end
+    local default = suggested[field.id]
+    if default == nil then
+      default = value
+    end
+    if default == nil then
+      default = field.default
+    end
+    defaults[index] = default
+
+    if unchanged and (not field.error or field.error == "") and (value ~= nil or field.required == false) then
+      -- An unchanged optional field without an answer was skipped.
+      if value ~= nil then
+        answers[index] = { id = field.id, value = value }
+        retained = retained + 1
+      end
     else
       pending[#pending + 1] = index
     end
   end
   -- A server can return the same form without marking errors. Do not resend identical answers in a loop.
-  if #pending == 0 and #fields == #previous_answers then
+  if #pending == 0 and retained == #previous_answers then
     for index in ipairs(fields) do
       pending[index] = index
     end
@@ -182,17 +227,41 @@ local function prompt_form(client, bufnr, fields, previous_fields, previous_answ
   local function next_prompt(position)
     local index = pending[position]
     if not index then
-      done(answers)
+      local submitted_answers = {}
+      for i in ipairs(fields) do
+        if answers[i] then
+          submitted_answers[#submitted_answers + 1] = answers[i]
+        end
+      end
+      done(submitted_answers)
       return
     end
     local field = fields[index]
-    prompt_field(client, bufnr, field, defaults[index], function(value)
-      if value == nil then
-        return
-      end
-      answers[index] = { id = field.id, value = value }
-      next_prompt(position + 1)
-    end)
+    local prompt = field.description
+    if field.error and field.error ~= "" then
+      prompt = prompt .. " (" .. field.error .. ")"
+    end
+    local function answer()
+      prompt_value(client, bufnr, field.type, prompt, defaults[index], function(value)
+        if value == nil then
+          return
+        end
+        answers[index] = { id = field.id, value = value }
+        next_prompt(position + 1)
+      end)
+    end
+    if field.required == false then
+      vim.ui.select({ "Answer", "Skip" }, { prompt = prompt }, function(choice)
+        if choice == "Answer" then
+          answer()
+        elseif choice == "Skip" then
+          answers[index] = nil
+          next_prompt(position + 1)
+        end
+      end)
+    else
+      answer()
+    end
   end
   next_prompt(1)
 end
