@@ -5,6 +5,10 @@ will prompt for inputs to code actions, such as a destination file or a
 struct tag format. The language server defines the prompts, validates the
 answers, and computes the edits.
 
+## Requirements
+
+Neovim 0.13 or later. Earlier versions are not supported.
+
 ## Status
 
 The plugin is an empty scaffold. It does not register commands or change

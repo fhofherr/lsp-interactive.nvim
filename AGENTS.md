@@ -7,6 +7,8 @@ A file for [guiding coding agents](https://agents.md/).
 `lsp-interactive.nvim` is a plugin that makes LSP interactive refactoring available
 in [Neovim](https://github.com/neovim/neovim) today.
 
+Target Neovim 0.13 or later. Do not add compatibility code for earlier versions.
+
 Important documentation:
 
 - [Interactive Refactoring Proposal](https://github.com/microsoft/language-server-protocol/issues/1164)
