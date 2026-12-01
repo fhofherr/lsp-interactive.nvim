@@ -4,6 +4,10 @@ Interactive LSP refactoring for Neovim without patching Neovim. The plugin
 prompts for inputs to code actions. The language server defines the prompts,
 validates the answers, and computes the edits.
 
+> [!NOTE]
+> This plugin is 100% vibe-coded. We will likely archive it as soon as upstream
+> Neovim supports interactive LSP refactoring natively.
+
 ## Requirements
 
 Neovim 0.13 or later. Earlier versions are not supported.
