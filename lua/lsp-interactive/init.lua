@@ -5,13 +5,20 @@ local attached = setmetatable({}, { __mode = "k" })
 --- Return the capabilities to merge into a manually started LSP client.
 ---@return lsp.ClientCapabilities
 function M.capabilities()
-  return { experimental = { interactiveResolve = { inputTypes = { "string", "enum", "file" } } } }
+  return { experimental = { interactiveResolve = { inputTypes = { "string", "enum", "file", "lazyEnum" } } } }
 end
+
+---@class LspInteractive.FieldType
+---@field kind string
+---@field entries? LspInteractive.Entry[]
+---@field type? integer
+---@field source? string
+---@field config? any
 
 ---@class LspInteractive.Field
 ---@field id string
 ---@field description string
----@field type {kind: string, entries?: LspInteractive.Entry[], type?: integer}
+---@field type LspInteractive.FieldType
 ---@field required? boolean
 ---@field default? string
 ---@field error? string
@@ -24,10 +31,71 @@ end
 ---@field id string
 ---@field value string
 
+---@param client vim.lsp.Client
+---@param bufnr integer
+local function is_active(client, bufnr)
+  return vim.api.nvim_buf_is_valid(bufnr) and not client:is_stopped()
+end
+
+---@param client vim.lsp.Client
+---@param bufnr integer
+---@param field_type LspInteractive.FieldType
+---@param prompt string
+---@param value string?
+---@param done fun(value: string?)
+local function prompt_search(client, bufnr, field_type, prompt, value, done)
+  local function search(default, no_matches)
+    if not is_active(client, bufnr) then
+      return
+    end
+    local label = no_matches and "No matches. " .. prompt or prompt
+    vim.ui.input({ prompt = label .. " (search): ", default = default }, function(query)
+      if query == nil or not is_active(client, bufnr) then
+        done(nil)
+        return
+      end
+      local params = { source = field_type.source, config = field_type.config, query = query }
+      -- The experimental request is not in Neovim's LSP method types.
+      ---@diagnostic disable-next-line: param-type-mismatch
+      client:request("interactive/listEnum", params, function(err, result)
+        if not is_active(client, bufnr) then
+          return
+        end
+        if err or (result ~= nil and result ~= vim.NIL and not vim.islist(result)) then
+          local message = err and err.message or "invalid response"
+          vim.notify("LSP choice search failed: " .. message, vim.log.levels.ERROR)
+          done(nil)
+        elseif result == nil or result == vim.NIL or #result == 0 then
+          search(query, true)
+        else
+          local search_again = { description = "Search again…" }
+          local items = vim.list_extend({}, result)
+          items[#items + 1] = search_again
+          vim.ui.select(items, {
+            prompt = prompt,
+            format_item = function(entry)
+              return entry.description
+            end,
+          }, function(choice)
+            if choice == search_again then
+              search(query, false)
+            else
+              done(choice and choice.value)
+            end
+          end)
+        end
+      end, bufnr)
+    end)
+  end
+  search(value, false)
+end
+
+---@param client vim.lsp.Client
+---@param bufnr integer
 ---@param field LspInteractive.Field
 ---@param value string?
 ---@param done fun(value: string?) A nil value cancels the command.
-local function prompt_field(field, value, done)
+local function prompt_field(client, bufnr, field, value, done)
   local prompt = field.description
   if field.error and field.error ~= "" then
     prompt = prompt .. " (" .. field.error .. ")"
@@ -57,6 +125,8 @@ local function prompt_field(field, value, done)
     }, function(choice)
       done(choice and choice.value)
     end)
+  elseif field.type.kind == "lazyEnum" then
+    prompt_search(client, bufnr, field.type, prompt, value, done)
   else
     vim.notify("Unsupported interactive LSP field: " .. field.type.kind, vim.log.levels.ERROR)
     done(nil)
@@ -73,12 +143,14 @@ local function same_field(field, previous)
     and vim.deep_equal(field.type, previous.type)
 end
 
+---@param client vim.lsp.Client
+---@param bufnr integer
 ---@param fields LspInteractive.Field[]
 ---@param previous_fields LspInteractive.Field[]
 ---@param previous_answers LspInteractive.Answer[]
 ---@param suggestions LspInteractive.Answer[]
 ---@param done fun(answers: LspInteractive.Answer[])
-local function prompt_form(fields, previous_fields, previous_answers, suggestions, done)
+local function prompt_form(client, bufnr, fields, previous_fields, previous_answers, suggestions, done)
   local old_fields, submitted, suggested = {}, {}, {}
   for _, field in ipairs(previous_fields) do
     old_fields[field.id] = field
@@ -114,7 +186,7 @@ local function prompt_form(fields, previous_fields, previous_answers, suggestion
       return
     end
     local field = fields[index]
-    prompt_field(field, defaults[index], function(value)
+    prompt_field(client, bufnr, field, defaults[index], function(value)
       if value == nil then
         return
       end
@@ -131,7 +203,7 @@ end
 ---@param handler? lsp.Handler
 local function resolve_command(client, command, bufnr, handler)
   local function resolve(params, previous_fields)
-    if not vim.api.nvim_buf_is_valid(bufnr) or client:is_stopped() then
+    if not is_active(client, bufnr) then
       return
     end
     -- The experimental request is not in Neovim's LSP method types.
@@ -142,17 +214,18 @@ local function resolve_command(client, command, bufnr, handler)
         vim.notify("LSP command resolution failed: " .. message, vim.log.levels.ERROR)
         return
       end
-      if not vim.api.nvim_buf_is_valid(bufnr) or client:is_stopped() then
+      if not is_active(client, bufnr) then
         return
       end
 
       local fields = result.formFields
       result.formFields = nil
       if fields and #fields > 0 then
-        prompt_form(fields, previous_fields, params.formAnswers or {}, result.formAnswers or {}, function(answers)
+        local function submit(answers)
           result.formAnswers = answers
           resolve(result, fields)
-        end)
+        end
+        prompt_form(client, bufnr, fields, previous_fields, params.formAnswers or {}, result.formAnswers or {}, submit)
       else
         -- Neovim's exec_cmd does not forward formAnswers.
         client:request("workspace/executeCommand", result, handler, bufnr)

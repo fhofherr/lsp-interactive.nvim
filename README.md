@@ -51,10 +51,17 @@ edits.
 
 ## Language server support
 
-The plugin advertises text (`string`), static choice (`enum`), and path (`file`)
-prompts for clients started through `vim.lsp.enable()`. It uses the experimental
-LSP capability and does not require `gopls`. Servers without interactive
-command resolution keep Neovim's normal command behavior.
+The plugin advertises text (`string`), static choice (`enum`), path (`file`),
+and searchable choice (`lazyEnum`) prompts for clients started through
+`vim.lsp.enable()`. It uses the experimental LSP capability and does not require
+`gopls`. Servers without interactive command resolution keep Neovim's normal
+command behavior.
+
+For Go's **Add methods to implement an interface** action, place the cursor on
+a type declaration and select the action from the code-action menu. Enter an
+interface name or part of one, then choose from the server's matches. Choose
+**Search again…** to change the query. If the server finds no matches, the
+plugin opens the search prompt again. Cancel either prompt to stop the action.
 
 For actions such as Dart's **Move to file**, use Tab in Neovim's default prompt
 to complete a file or directory path. Relative paths use Neovim's current

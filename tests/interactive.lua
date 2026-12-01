@@ -28,7 +28,10 @@ local function start_server(name, capabilities, reply)
               complete(request_id)
             end
             if method == "initialize" then
-              eq({ "string", "enum", "file" }, params.capabilities.experimental.interactiveResolve.inputTypes)
+              eq(
+                { "string", "enum", "file", "lazyEnum" },
+                params.capabilities.experimental.interactiveResolve.inputTypes
+              )
               callback(nil, { capabilities = capabilities }, request_id)
             elseif method == "shutdown" then
               callback(nil, nil, request_id)
@@ -352,3 +355,77 @@ for _, answer in ipairs({ false, "" }) do
     return directory_prompted
   end)
 end
+
+local config = { kinds = { 11 } }
+local queries = {}
+local chosen = { { id = "symbol", value = "example.test.Reader" } }
+local matches = {
+  draft = { value = "example.test.ReadOnly", description = "Read-only interface" },
+  Reader = { value = chosen[1].value, description = "Reader interface" },
+}
+local search_resolves, search_executions = 0, 0
+local search_client = start_server("search-test", {
+  executeCommandProvider = { commands = { "test.search" } },
+  experimental = { interactiveResolveProvider = { kinds = { "command" } } },
+}, function(method, params)
+  if method == "command/resolve" then
+    search_resolves = search_resolves + 1
+    eq(nil, params.formFields)
+    if params.formAnswers then
+      eq(chosen, params.formAnswers)
+      return params
+    end
+    return {
+      command = params.command,
+      formFields = {
+        { id = "symbol", description = "Symbol", type = { kind = "lazyEnum", source = "symbols", config = config } },
+      },
+    }
+  elseif method == "interactive/listEnum" then
+    eq({ source = "symbols", config = config, query = params.query }, params)
+    queries[#queries + 1] = params.query
+    return { matches[params.query] }
+  end
+  eq("workspace/executeCommand", method)
+  eq({ command = "test.search", formAnswers = chosen }, params)
+  search_executions = search_executions + 1
+end)
+
+local searches = {
+  { prompt = "Symbol (search): ", query = "" },
+  { prompt = "No matches. Symbol (search): ", default = "", query = "draft" },
+  { prompt = "Symbol (search): ", default = "draft", query = "Reader" },
+  { prompt = "Symbol (search): " }, -- Cancel the search prompt.
+  { prompt = "Symbol (search): ", query = "Reader" }, -- Cancel the picker.
+}
+local search_inputs, search_choices = 0, 0
+---@diagnostic disable-next-line: duplicate-set-field
+vim.ui.input = function(opts, callback)
+  search_inputs = search_inputs + 1
+  local expected = assert(searches[search_inputs], "Unexpected search prompt")
+  eq(expected.prompt, opts.prompt)
+  eq(expected.default, opts.default)
+  callback(expected.query)
+end
+
+---@diagnostic disable-next-line: duplicate-set-field
+vim.ui.select = function(items, opts, callback)
+  search_choices = search_choices + 1
+  eq("Symbol", opts.prompt)
+  eq(2, #items)
+  eq(matches[queries[#queries]], items[1])
+  eq(items[1].description, opts.format_item(items[1]))
+  eq("Search again…", opts.format_item(items[2]))
+  local index = ({ 2, 1 })[search_choices]
+  callback(items[index], index)
+end
+
+for attempt = 1, 3 do
+  search_client:exec_cmd({ command = "test.search", title = "Search" })
+  wait_for(function()
+    return ({ search_executions == 1, search_inputs == 4, search_choices == 3 })[attempt]
+  end)
+end
+eq({ "", "draft", "Reader", "Reader" }, queries)
+eq(4, search_resolves)
+eq(1, search_executions)
