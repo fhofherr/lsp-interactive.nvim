@@ -17,17 +17,18 @@ using its experimental `command/resolve` protocol.
 
 ## Development checks
 
-Run these commands from the repository root with Neovim 0.13 or later:
+Run these commands from the repository root with [mise](https://mise.jdx.dev/):
 
 ```sh
-stylua --check lua
-selene lua
-VIMRUNTIME="$(nvim --headless -u NONE -i NONE +'lua io.write(vim.env.VIMRUNTIME)' +qa)" \
-  lua-language-server --check=.
+mise trust
+mise install
+mise run lint
+mise run test
 ```
 
-StyLua checks formatting. Selene checks Lua and recognizes the `vim` global.
-LuaLS reads Neovim's runtime annotations to check the API and types.
+Mise installs Neovim nightly, StyLua, Selene, and LuaLS. The lint task checks
+formatting, globals, and types. The test task checks that the plugin loads in
+headless Neovim 0.13 or later.
 
 ## References
 

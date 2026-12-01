@@ -1,0 +1,29 @@
+[tools]
+neovim = "nightly"
+"github:Kampfkarren/selene" = "latest"
+stylua = "latest"
+lua-language-server = "latest"
+
+[settings]
+# The nightly release URL serves a different artifact after each build.
+lockfile = false
+
+[tasks.lint]
+description = "Check Lua formatting, globals, and types"
+run = '''
+set -eu
+stylua --check lua tests
+selene lua tests
+nvim_bin="$(mise which nvim)"
+VIMRUNTIME="$("$nvim_bin" --headless -u NONE -i NONE +'lua io.write(vim.env.VIMRUNTIME)' +qa)"
+export VIMRUNTIME
+lua-language-server --check=.
+'''
+
+[tasks.test]
+description = "Run the plugin smoke test in headless Neovim"
+run = '''
+set -eu
+nvim_bin="$(mise which nvim)"
+"$nvim_bin" --headless -u NONE -i NONE -l tests/smoke.lua
+'''
