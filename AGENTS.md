@@ -9,6 +9,8 @@ in [Neovim](https://github.com/neovim/neovim) today.
 
 Target Neovim 0.13 or later. Do not add compatibility code for earlier versions.
 
+Use native Neovim primitives for prompts. Do not add custom input logic or UI frameworks.
+
 Important documentation:
 
 - [Interactive Refactoring Proposal](https://github.com/microsoft/language-server-protocol/issues/1164)
