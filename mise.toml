@@ -3,6 +3,9 @@ neovim = "nightly"
 "github:Kampfkarren/selene" = "latest"
 stylua = "latest"
 lua-language-server = "latest"
+go = "1.27.4"
+"go:golang.org/x/tools/gopls" = "0.24.0"
+dart = "3.14.1"
 
 [settings]
 # The nightly release URL serves a different artifact after each build.
@@ -21,9 +24,11 @@ lua-language-server --check=.
 '''
 
 [tasks.test]
-description = "Test package loading and LSP integration in headless Neovim"
+description = "Test LSP command resolution with mock and real servers"
 run = '''
 set -eu
 nvim_bin="$(mise which nvim)"
 "$nvim_bin" --headless -u NONE -i NONE -l tests/interactive.lua
+"$nvim_bin" --headless -u NONE -i NONE -l tests/servers.lua gopls "$(mise which gopls)"
+"$nvim_bin" --headless -u NONE -i NONE -l tests/servers.lua dart "$(mise which dart)"
 '''

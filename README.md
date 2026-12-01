@@ -69,10 +69,10 @@ mise run lint
 mise run test
 ```
 
-Mise installs Neovim nightly, StyLua, Selene, and LuaLS. The lint task checks
-formatting, globals, and types. The test task loads the plugin as a native
-package and tests command resolution in headless Neovim. It does not need
-`gopls`.
+Mise installs Neovim nightly, the lint tools, Go, gopls, and the Dart SDK. The
+test task uses the mise-managed servers in headless Neovim. It checks command
+resolution with a mock server, adds struct tags with gopls after a validation
+retry, and names a constructor with the Dart analysis server.
 
 ## References
 
