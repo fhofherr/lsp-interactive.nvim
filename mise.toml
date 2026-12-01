@@ -29,7 +29,9 @@ run = '''
 set -eu
 nvim_bin="$(mise which nvim)"
 "$nvim_bin" --headless -u NONE -i NONE -l tests/interactive.lua
-"$nvim_bin" --headless -u NONE -i NONE -l tests/servers.lua gopls "$(mise which gopls)"
+gopls_bin="$(mise which gopls)"
+"$nvim_bin" --headless -u NONE -i NONE -l tests/servers.lua gopls "$gopls_bin"
+"$nvim_bin" --headless -u NONE -i NONE -l tests/servers.lua gopls "$gopls_bin" gopls_interface
 dart_bin="$(mise which dart)"
 "$nvim_bin" --headless -u NONE -i NONE -l tests/servers.lua dart "$dart_bin"
 "$nvim_bin" --headless -u NONE -i NONE -l tests/servers.lua dart "$dart_bin" dart_move

@@ -1,0 +1,12 @@
+package tasks
+
+type Runner interface {
+	Run()
+}
+
+type Task struct{}
+
+// Run implements [Runner].
+func (t *Task) Run() {
+	panic("unimplemented")
+}

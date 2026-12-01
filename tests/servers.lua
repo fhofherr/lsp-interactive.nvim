@@ -17,6 +17,15 @@ local cases = {
     },
     choices = { "snakecase" },
   },
+  gopls_interface = {
+    filetype = "go",
+    files = { "go.mod", "task.go" },
+    source = "task.go",
+    cursor = { 7, 5 },
+    action = "Add methods to Task to implement an interface...",
+    inputs = { { default = "error", answer = "Runner" } },
+    choices = { "example.test/tasks.Runner" },
+  },
   dart = {
     cmd = { executable, "language-server", "--protocol=lsp" },
     -- Start analyzing the project on didOpen instead of scanning the workspace first.

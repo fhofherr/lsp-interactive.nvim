@@ -85,9 +85,9 @@ mise run test
 
 Mise installs Neovim nightly, the lint tools, Go, gopls, and the Dart SDK. The
 test task uses the mise-managed servers in headless Neovim. It checks command
-resolution with a mock server, adds struct tags with gopls after a validation
-retry, and uses the Dart analysis server to name a constructor and move a class
-to another open file.
+resolution with a mock server. It uses gopls to add struct tags after a validation
+retry and generate a method for an interface found by search. It uses the Dart
+analysis server to name a constructor and move a class to another open file.
 
 The real-server tests copy inputs from `tests/fixtures/<scenario>/` into a
 temporary workspace. After the refactor, the tests save the edited buffers and
