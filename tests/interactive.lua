@@ -61,7 +61,7 @@ local function start_server(name, capabilities, reply)
 end
 
 local command = { command = "test.annotate", arguments = { "original" } }
-local invalid = { { id = "label", value = "bad" }, { id = "style", value = "second" } }
+local invalid = { { id = "label", value = "" }, { id = "style", value = "second" } }
 local valid = { { id = "label", value = "good" }, { id = "style", value = "second" } }
 local resolves, executions = 0, 0
 local client = start_server("interactive-test", {
@@ -94,7 +94,7 @@ local client = start_server("interactive-test", {
           id = "label",
           description = "Label",
           type = { kind = "string" },
-          required = true,
+          required = false,
           default = "initial",
           error = error_message,
         },
@@ -105,7 +105,7 @@ local client = start_server("interactive-test", {
             kind = "enum",
             entries = { { value = "first", description = "First" }, { value = "second", description = "Second" } },
           },
-          required = true,
+          required = false,
           default = "first",
         },
       },
@@ -133,9 +133,9 @@ vim.ui.input = function(opts, callback)
   input_count = input_count + 1
   if input_count == 1 then
     eq("initial", opts.default)
-    callback("bad")
+    callback("")
   else
-    eq("bad", opts.default)
+    eq("", opts.default)
     assert(opts.prompt:find("invalid label", 1, true), "Prompt did not show the validation error")
     callback("good")
   end
@@ -146,9 +146,9 @@ local select_count = 0
 vim.ui.select = function(items, _, callback)
   assert(not cancel_prompt, "Cancellation must not open another prompt")
   select_count = select_count + 1
-  eq(select_count == 1 and "first" or "second", items[1].value)
-  local index = select_count == 1 and 2 or 1
-  callback(items[index], index)
+  eq(2, #items)
+  eq({ "first", "second" }, { items[1].value, items[2].value })
+  callback(items[2], 2)
 end
 
 vim.lsp.buf.code_action({ apply = true })

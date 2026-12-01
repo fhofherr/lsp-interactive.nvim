@@ -1,4 +1,5 @@
 local M = {}
+-- Wrap each client once. Weak keys let Neovim release stopped clients.
 local attached = setmetatable({}, { __mode = "k" })
 
 --- Return the capabilities to merge into a manually started LSP client.
@@ -11,12 +12,11 @@ end
 ---@field id string
 ---@field description string
 ---@field type {kind: string, entries?: LspInteractive.Entry[]}
----@field required boolean
 ---@field default? string
 ---@field error? string
 
 ---@class LspInteractive.Entry
----@field value string|false
+---@field value string
 ---@field description string
 
 ---@class LspInteractive.Answer
@@ -25,7 +25,7 @@ end
 
 ---@param field LspInteractive.Field
 ---@param value string?
----@param done fun(value: string|false|nil) A nil value cancels the command. False skips the field.
+---@param done fun(value: string?) A nil value cancels the command.
 local function prompt_field(field, value, done)
   local prompt = field.description
   if field.error and field.error ~= "" then
@@ -33,29 +33,9 @@ local function prompt_field(field, value, done)
   end
 
   if field.type.kind == "string" then
-    if not field.required then
-      prompt = prompt .. " (leave empty to skip)"
-    end
-    vim.ui.input({ prompt = prompt .. ": ", default = value }, function(input)
-      if input == "" and not field.required then
-        done(false)
-      else
-        done(input)
-      end
-    end)
+    vim.ui.input({ prompt = prompt .. ": ", default = value }, done)
   elseif field.type.kind == "enum" then
-    local entries = {}
-    for _, entry in ipairs(field.type.entries or {}) do
-      if entry.value == value then
-        table.insert(entries, 1, entry)
-      else
-        entries[#entries + 1] = entry
-      end
-    end
-    if not field.required then
-      entries[#entries + 1] = { value = false, description = "Skip" }
-    end
-    vim.ui.select(entries, {
+    vim.ui.select(field.type.entries or {}, {
       prompt = prompt,
       format_item = function(entry)
         return entry.description
@@ -88,9 +68,7 @@ local function prompt_form(fields, previous, done)
       if value == nil then
         return
       end
-      if value ~= false then
-        answers[#answers + 1] = { id = field.id, value = value }
-      end
+      answers[#answers + 1] = { id = field.id, value = value }
       next_field(index + 1)
     end)
   end
