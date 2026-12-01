@@ -28,7 +28,7 @@ local function start_server(name, capabilities, reply)
               complete(request_id)
             end
             if method == "initialize" then
-              eq({ "string", "enum" }, params.capabilities.experimental.interactiveResolve.inputTypes)
+              eq({ "string", "enum", "file" }, params.capabilities.experimental.interactiveResolve.inputTypes)
               callback(nil, { capabilities = capabilities }, request_id)
             elseif method == "shutdown" then
               callback(nil, nil, request_id)
@@ -201,3 +201,75 @@ end)
 wait_for(function()
   return plain_done
 end)
+
+local cwd = vim.fs.abspath(vim.fn.getcwd())
+local cwd_uri = vim.uri.from_fname(cwd)
+local draft = { { id = "path", value = cwd_uri .. "/draft%20%23.dart" } }
+local destination = { { id = "path", value = cwd_uri .. "/final.dart" } }
+local file_client = start_server("file-test", {
+  executeCommandProvider = { commands = { "test.move", "test.directory" } },
+  experimental = { interactiveResolveProvider = { kinds = { "command" } } },
+}, function(method, params)
+  if method == "command/resolve" then
+    if params.command == "test.directory" then
+      assert(not params.formAnswers, "Cancelled input sent an answer")
+      params.formFields = { { id = "dir", description = "Directory", type = { kind = "file", type = 2 } } }
+    elseif not vim.deep_equal(destination, params.formAnswers) then
+      if params.formAnswers then
+        eq(draft, params.formAnswers)
+      end
+      params.formFields = {
+        {
+          id = "path",
+          description = "Destination",
+          type = { kind = "file", type = 1 },
+          default = cwd_uri .. "/default%20file.dart",
+          error = params.formAnswers and "Choose another path" or nil,
+        },
+      }
+    end
+    return params
+  end
+  eq("workspace/executeCommand", method)
+  eq({ command = "test.move", formAnswers = destination }, params)
+  return "moved"
+end)
+
+local file_inputs, moved = 0, false
+---@diagnostic disable-next-line: duplicate-set-field
+vim.ui.input = function(opts, callback)
+  file_inputs = file_inputs + 1
+  eq("file", opts.completion)
+  if file_inputs == 1 then
+    eq(cwd .. "/default file.dart", opts.default)
+    callback("draft #.dart")
+  else
+    eq(cwd .. "/draft #.dart", opts.default)
+    assert(opts.prompt:find("Choose another path", 1, true), "Prompt did not show the file error")
+    callback(cwd .. "/final.dart")
+  end
+end
+file_client:exec_cmd({ command = "test.move", title = "Move" }, nil, function(err, result)
+  eq(nil, err)
+  eq("moved", result)
+  moved = true
+end)
+wait_for(function()
+  return moved
+end)
+eq(2, file_inputs)
+
+for _, answer in ipairs({ false, "" }) do
+  local directory_prompted = false
+  ---@diagnostic disable-next-line: duplicate-set-field
+  vim.ui.input = function(opts, callback)
+    eq("dir", opts.completion)
+    eq(nil, opts.default)
+    callback(answer or nil)
+    directory_prompted = true
+  end
+  file_client:exec_cmd({ command = "test.directory", title = "Choose directory" })
+  wait_for(function()
+    return directory_prompted
+  end)
+end

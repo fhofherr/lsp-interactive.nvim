@@ -5,13 +5,13 @@ local attached = setmetatable({}, { __mode = "k" })
 --- Return the capabilities to merge into a manually started LSP client.
 ---@return lsp.ClientCapabilities
 function M.capabilities()
-  return { experimental = { interactiveResolve = { inputTypes = { "string", "enum" } } } }
+  return { experimental = { interactiveResolve = { inputTypes = { "string", "enum", "file" } } } }
 end
 
 ---@class LspInteractive.Field
 ---@field id string
 ---@field description string
----@field type {kind: string, entries?: LspInteractive.Entry[]}
+---@field type {kind: string, entries?: LspInteractive.Entry[], type?: integer}
 ---@field default? string
 ---@field error? string
 
@@ -34,6 +34,19 @@ local function prompt_field(field, value, done)
 
   if field.type.kind == "string" then
     vim.ui.input({ prompt = prompt .. ": ", default = value }, done)
+  elseif field.type.kind == "file" then
+    if value and value:match("^file:") then
+      value = vim.uri.to_fname(value)
+    end
+    -- FileType.Directory is bit 2. A field that also allows files uses file completion.
+    local completion = field.type.type == 2 and "dir" or "file"
+    vim.ui.input({ prompt = prompt .. ": ", default = value, completion = completion }, function(path)
+      if not path or path == "" then
+        done(nil)
+        return
+      end
+      done(vim.uri.from_fname(vim.fn.fnamemodify(path, ":p")))
+    end)
   elseif field.type.kind == "enum" then
     vim.ui.select(field.type.entries or {}, {
       prompt = prompt,

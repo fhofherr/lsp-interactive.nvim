@@ -49,10 +49,15 @@ stop without applying edits.
 
 ## Language server support
 
-The plugin advertises string and static choice (`enum`) prompts for clients
-started through `vim.lsp.enable()`. It uses the experimental LSP capability
-and does not require `gopls`. Servers without interactive command resolution
-keep Neovim's normal command behavior.
+The plugin advertises text (`string`), static choice (`enum`), and path (`file`)
+prompts for clients started through `vim.lsp.enable()`. It uses the experimental
+LSP capability and does not require `gopls`. Servers without interactive
+command resolution keep Neovim's normal command behavior.
+
+For actions such as Dart's **Move to file**, use Tab in Neovim's default prompt
+to complete a file or directory path. Relative paths use Neovim's current
+working directory. The plugin sends the path as a file URI for the server to
+validate. Cancel the prompt or submit an empty path to stop the action.
 
 If you start a client directly with `vim.lsp.start()`, merge
 `require("lsp-interactive").capabilities()` into the client configuration's
@@ -72,7 +77,8 @@ mise run test
 Mise installs Neovim nightly, the lint tools, Go, gopls, and the Dart SDK. The
 test task uses the mise-managed servers in headless Neovim. It checks command
 resolution with a mock server, adds struct tags with gopls after a validation
-retry, and names a constructor with the Dart analysis server.
+retry, and uses the Dart analysis server to name a constructor and move a class
+to another open file.
 
 ## References
 

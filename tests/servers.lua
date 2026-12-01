@@ -1,6 +1,6 @@
 dofile("tests/smoke.lua")
 
-local server, executable = arg[1], arg[2]
+local server, executable, scenario = arg[1], arg[2], arg[3] or arg[1]
 assert(executable and vim.fn.executable(executable) == 1, "Expected a mise-managed server executable")
 
 local cases = {
@@ -42,8 +42,23 @@ local cases = {
     inputs = { { default = "name", answer = "create" } },
     expected = { "class User {", "  User.create();", "}", "", "final user = User.create();" },
   },
+  dart_move = {
+    filetype = "dart",
+    files = {
+      ["pubspec.yaml"] = { "name: move_test", "environment:", "  sdk: ^3.14.0" },
+      ["main.dart"] = { "final user = User();", "class User {}" },
+      ["model.dart"] = { "// Models." },
+    },
+    source = "main.dart",
+    cursor = { 2, 6 },
+    action = "Move 'User' to file",
+    inputs = { { default = "user.dart", answer = "model.dart", completion = "file" } },
+    expected = { "import 'model.dart';", "", "final user = User();" },
+    destination = { path = "model.dart", expected = { "// Models.", "", "class User {}" } },
+  },
 }
-local case = assert(cases[server], "Unknown integration test server: " .. tostring(server))
+local case = assert(cases[scenario], "Unknown integration test scenario: " .. tostring(scenario))
+local server_options = assert(cases[server], "Unknown integration test server: " .. tostring(server))
 
 local root = vim.fn.tempname()
 vim.fn.mkdir(root, "p")
@@ -54,15 +69,20 @@ for path, lines in pairs(case.files) do
 end
 
 vim.lsp.config(server, {
-  cmd = case.cmd,
+  cmd = server_options.cmd,
   filetypes = { case.filetype },
   root_dir = root,
-  init_options = case.init_options,
+  init_options = server_options.init_options,
 })
 vim.lsp.enable(server)
-vim.cmd.edit(vim.fn.fnameescape(root .. "/" .. case.source))
-vim.bo.filetype = case.filetype
-local bufnr = vim.api.nvim_get_current_buf()
+local function open(path)
+  vim.cmd.edit(vim.fn.fnameescape(root .. "/" .. path))
+  vim.bo.filetype = case.filetype
+  return vim.api.nvim_get_current_buf()
+end
+-- Dart's open-file analysis mode omits edits to destinations that are not open.
+local destination_bufnr = case.destination and open(case.destination.path)
+local bufnr = open(case.source)
 local timeout = 30000
 assert(
   vim.wait(timeout, function()
@@ -77,11 +97,13 @@ local input_count, choice_count = 0, 0
 vim.ui.input = function(opts, callback)
   input_count = input_count + 1
   local input = assert(case.inputs[input_count], "Unexpected input: " .. vim.inspect(opts))
-  assert(opts.default == input.default, "Unexpected default: " .. vim.inspect(opts))
+  assert(opts.completion == input.completion, "Unexpected completion: " .. vim.inspect(opts))
+  local prefix = input.completion == "file" and root .. "/" or ""
+  assert(opts.default == prefix .. input.default, "Unexpected default: " .. vim.inspect(opts))
   if input.error then
     assert(opts.prompt:find(input.error, 1, true), "Missing validation error: " .. vim.inspect(opts))
   end
-  callback(input.answer)
+  callback(prefix .. input.answer)
 end
 
 ---@diagnostic disable-next-line: duplicate-set-field
@@ -101,15 +123,24 @@ vim.ui.select = function(items, _, callback)
   error("Missing code action or form choice: " .. vim.inspect(items))
 end
 
-local function lines()
-  return vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+local function lines(buf)
+  return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 end
 vim.api.nvim_win_set_cursor(0, case.cursor)
 vim.lsp.buf.code_action()
 local edited = vim.wait(timeout, function()
-  return vim.deep_equal(case.expected, lines())
+  return vim.deep_equal(case.expected, lines(bufnr))
+    and (not destination_bufnr or vim.deep_equal(case.destination.expected, lines(destination_bufnr)))
 end)
-assert(edited, ("%s did not apply %s. Buffer: %s"):format(server, case.action, vim.inspect(lines())))
-assert(input_count == #case.inputs, "Unexpected number of text prompts")
+assert(
+  edited,
+  ("%s did not apply %s. Source: %s; destination: %s"):format(
+    server,
+    case.action,
+    vim.inspect(lines(bufnr)),
+    vim.inspect(destination_bufnr and lines(destination_bufnr))
+  )
+)
+assert(input_count == #case.inputs, "Unexpected number of input prompts")
 assert(choice_count == #choices, "Unexpected number of choice prompts")
 print(server .. ": " .. case.action .. " applied the expected edits")
