@@ -12,6 +12,7 @@ end
 ---@field id string
 ---@field description string
 ---@field type {kind: string, entries?: LspInteractive.Entry[], type?: integer}
+---@field required? boolean
 ---@field default? string
 ---@field error? string
 
@@ -62,30 +63,66 @@ local function prompt_field(field, value, done)
   end
 end
 
+---@param field LspInteractive.Field
+---@param previous LspInteractive.Field?
+local function same_field(field, previous)
+  return previous ~= nil
+    and field.description == previous.description
+    and field.required == previous.required
+    and field.default == previous.default
+    and vim.deep_equal(field.type, previous.type)
+end
+
 ---@param fields LspInteractive.Field[]
----@param previous LspInteractive.Answer[]
+---@param previous_fields LspInteractive.Field[]
+---@param previous_answers LspInteractive.Answer[]
+---@param suggestions LspInteractive.Answer[]
 ---@param done fun(answers: LspInteractive.Answer[])
-local function prompt_form(fields, previous, done)
-  local values, answers = {}, {}
-  for _, answer in ipairs(previous) do
-    values[answer.id] = answer.value
+local function prompt_form(fields, previous_fields, previous_answers, suggestions, done)
+  local old_fields, submitted, suggested = {}, {}, {}
+  for _, field in ipairs(previous_fields) do
+    old_fields[field.id] = field
+  end
+  for _, answer in ipairs(previous_answers) do
+    submitted[answer.id] = answer.value
+  end
+  for _, answer in ipairs(suggestions) do
+    suggested[answer.id] = answer.value
   end
 
-  local function next_field(index)
-    local field = fields[index]
-    if not field then
+  local answers, defaults, pending = {}, {}, {}
+  for index, field in ipairs(fields) do
+    local value = same_field(field, old_fields[field.id]) and submitted[field.id] or nil
+    defaults[index] = suggested[field.id] or value or field.default
+    if value ~= nil and (not field.error or field.error == "") then
+      answers[index] = { id = field.id, value = value }
+    else
+      pending[#pending + 1] = index
+    end
+  end
+  -- A server can return the same form without marking errors. Do not resend identical answers in a loop.
+  if #pending == 0 and #fields == #previous_answers then
+    for index in ipairs(fields) do
+      pending[index] = index
+    end
+  end
+
+  local function next_prompt(position)
+    local index = pending[position]
+    if not index then
       done(answers)
       return
     end
-    prompt_field(field, values[field.id] or field.default, function(value)
+    local field = fields[index]
+    prompt_field(field, defaults[index], function(value)
       if value == nil then
         return
       end
-      answers[#answers + 1] = { id = field.id, value = value }
-      next_field(index + 1)
+      answers[index] = { id = field.id, value = value }
+      next_prompt(position + 1)
     end)
   end
-  next_field(1)
+  next_prompt(1)
 end
 
 ---@param client vim.lsp.Client
@@ -93,7 +130,7 @@ end
 ---@param bufnr integer
 ---@param handler? lsp.Handler
 local function resolve_command(client, command, bufnr, handler)
-  local function resolve(params)
+  local function resolve(params, previous_fields)
     if not vim.api.nvim_buf_is_valid(bufnr) or client:is_stopped() then
       return
     end
@@ -112,9 +149,9 @@ local function resolve_command(client, command, bufnr, handler)
       local fields = result.formFields
       result.formFields = nil
       if fields and #fields > 0 then
-        prompt_form(fields, result.formAnswers or params.formAnswers or {}, function(answers)
+        prompt_form(fields, previous_fields, params.formAnswers or {}, result.formAnswers or {}, function(answers)
           result.formAnswers = answers
-          resolve(result)
+          resolve(result, fields)
         end)
       else
         -- Neovim's exec_cmd does not forward formAnswers.
@@ -122,7 +159,7 @@ local function resolve_command(client, command, bufnr, handler)
       end
     end, bufnr)
   end
-  resolve({ command = command.command, arguments = command.arguments })
+  resolve({ command = command.command, arguments = command.arguments }, {})
 end
 
 ---@nodoc

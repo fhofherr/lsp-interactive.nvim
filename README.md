@@ -44,8 +44,10 @@ Start or restart the language server after loading the plugin.
 2. Run `vim.lsp.buf.code_action()` and choose **Add struct tags**.
 3. Enter tag keys such as `json,xml`, then choose a naming style.
 
-The plugin uses `vim.ui.input` and `vim.ui.select`. Cancel either prompt to
-stop without applying edits.
+The plugin uses `vim.ui.input` and `vim.ui.select`. If validation fails, the
+plugin shows the server error on the rejected field and keeps answers for
+unchanged fields without errors. Cancel a prompt to stop without applying
+edits.
 
 ## Language server support
 

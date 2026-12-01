@@ -15,7 +15,7 @@ local cases = {
       { default = "json", answer = "bad key" },
       { default = "bad key", error = "cannot contain", answer = "json,xml" },
     },
-    choices = { "snakecase", "snakecase" },
+    choices = { "snakecase" },
   },
   dart = {
     cmd = { executable, "language-server", "--protocol=lsp" },

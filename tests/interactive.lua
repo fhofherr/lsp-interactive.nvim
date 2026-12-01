@@ -157,7 +157,7 @@ wait_for(function()
 end)
 eq(3, resolves)
 eq(2, input_count)
-eq(2, select_count)
+eq(1, select_count)
 
 cancel_prompt = true
 client:exec_cmd(vim.tbl_extend("force", { title = "Annotate" }, command))
@@ -201,6 +201,85 @@ end)
 wait_for(function()
   return plain_done
 end)
+
+local function text_field(id, description, default)
+  return { id = id, description = description, type = { kind = "string" }, default = default }
+end
+
+local keep = text_field("keep", "Keep", "default")
+local next_fields = { text_field("new", "New"), keep, text_field("change", "Changed", "updated default") }
+local first_answers = {
+  { id = "keep", value = "chosen" },
+  { id = "change", value = "stale" },
+  { id = "remove", value = "obsolete" },
+}
+local next_answers = {
+  { id = "new", value = "added" },
+  { id = "keep", value = "chosen" },
+  { id = "change", value = "updated" },
+}
+local final_answers = vim.deepcopy(next_answers)
+final_answers[2].value = "revised"
+local rounds = {
+  { fields = { keep, text_field("change", "Original"), text_field("remove", "Remove") } },
+  {
+    submitted = first_answers,
+    fields = next_fields,
+    suggestions = { { id = "keep", value = "default" }, { id = "new", value = "suggested" } },
+  },
+  -- If the server repeats a form without errors, let the user edit all the answers.
+  { submitted = next_answers, fields = next_fields },
+  { submitted = final_answers },
+}
+local round = 0
+local changing_client = start_server("changing-test", {
+  executeCommandProvider = { commands = { "test.changing" } },
+  experimental = { interactiveResolveProvider = { kinds = { "command" } } },
+}, function(method, params)
+  eq(nil, params.formFields)
+  if method == "command/resolve" then
+    round = round + 1
+    local current = assert(rounds[round], "Unexpected resolve request")
+    eq(current.submitted, params.formAnswers)
+    if current.fields then
+      return { command = params.command, formFields = current.fields, formAnswers = current.suggestions }
+    end
+    return params
+  end
+  eq("workspace/executeCommand", method)
+  eq(final_answers, params.formAnswers)
+  return "executed"
+end)
+
+local prompts = {
+  { prompt = "Keep: ", default = "default", answer = "chosen" },
+  { prompt = "Original: ", answer = "stale" },
+  { prompt = "Remove: ", answer = "obsolete" },
+  { prompt = "New: ", default = "suggested", answer = "added" },
+  { prompt = "Changed: ", default = "updated default", answer = "updated" },
+  { prompt = "New: ", default = "added", answer = "added" },
+  { prompt = "Keep: ", default = "chosen", answer = "revised" },
+  { prompt = "Changed: ", default = "updated", answer = "updated" },
+}
+local prompt_count, changing_done = 0, false
+---@diagnostic disable-next-line: duplicate-set-field
+vim.ui.input = function(opts, callback)
+  prompt_count = prompt_count + 1
+  local expected = assert(prompts[prompt_count], "Unexpected prompt")
+  eq(expected.prompt, opts.prompt)
+  eq(expected.default, opts.default)
+  callback(expected.answer)
+end
+changing_client:exec_cmd({ command = "test.changing", title = "Change" }, nil, function(err, result)
+  eq(nil, err)
+  eq("executed", result)
+  changing_done = true
+end)
+wait_for(function()
+  return changing_done
+end)
+eq(#prompts, prompt_count)
+eq(#rounds, round)
 
 local cwd = vim.fs.abspath(vim.fn.getcwd())
 local cwd_uri = vim.uri.from_fname(cwd)
