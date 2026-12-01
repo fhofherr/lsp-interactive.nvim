@@ -1,47 +1,23 @@
-# A Neovim Plugin Template
+# lsp-interactive.nvim
 
-![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/ellisonleao/nvim-plugin-template/lint-test.yml?branch=main&style=for-the-badge)
-![Lua](https://img.shields.io/badge/Made%20with%20Lua-blueviolet.svg?style=for-the-badge&logo=lua)
+Interactive LSP refactoring for Neovim without patching Neovim. The plugin
+will prompt for inputs to code actions, such as a destination file or a
+struct tag format. The language server defines the prompts, validates the
+answers, and computes the edits.
 
-A template repository for Neovim plugins.
+## Status
 
-## Using it
+The plugin is an empty scaffold. It does not register commands or change
+Neovim's LSP behavior. The first target is **Add struct tags** in `gopls`,
+using its experimental `command/resolve` protocol.
 
-Via `gh`:
+## References
 
-```
-$ gh repo create my-plugin -p ellisonleao/nvim-plugin-template
-```
+- [LSP interactive refactoring proposal](https://github.com/microsoft/language-server-protocol/issues/1164)
+- [gopls client integration guide](https://go.googlesource.com/tools.git/+/master/gopls/doc/design/integrating-interactive-refactoring.md)
+- [Neovim interactive refactoring prototype](https://github.com/h9jiang/neovim/tree/interactive-refactoring)
 
-Via github web page:
+## License
 
-Click on `Use this template`
-
-![](https://docs.github.com/assets/cb-36544/images/help/repository/use-this-template-button.png)
-
-## Features and structure
-
-- 100% Lua
-- Github actions for:
-  - running tests using [plenary.nvim](https://github.com/nvim-lua/plenary.nvim) and [busted](https://olivinelabs.com/busted/)
-  - check for formatting errors (Stylua)
-  - vimdocs autogeneration from README.md file
-  - luarocks release (LUAROCKS_API_KEY secret configuration required)
-
-### Plugin structure
-
-```
-.
-├── lua
-│   ├── plugin_name
-│   │   └── module.lua
-│   └── plugin_name.lua
-├── Makefile
-├── plugin
-│   └── plugin_name.lua
-├── README.md
-├── tests
-│   ├── minimal_init.lua
-│   └── plugin_name
-│       └── plugin_name_spec.lua
-```
+[Apache License 2.0](LICENSE), matching the license for the Neovim prototype's
+Lua LSP code. This scaffold does not include code from the prototype.
