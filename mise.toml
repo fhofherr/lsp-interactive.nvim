@@ -12,8 +12,8 @@ lockfile = false
 description = "Check Lua formatting, globals, and types"
 run = '''
 set -eu
-stylua --check lua tests
-selene lua tests
+stylua --check lua plugin tests
+selene lua plugin tests
 nvim_bin="$(mise which nvim)"
 VIMRUNTIME="$("$nvim_bin" --headless -u NONE -i NONE +'lua io.write(vim.env.VIMRUNTIME)' +qa)"
 export VIMRUNTIME
@@ -21,9 +21,9 @@ lua-language-server --check=.
 '''
 
 [tasks.test]
-description = "Run the plugin smoke test in headless Neovim"
+description = "Test package loading and LSP integration in headless Neovim"
 run = '''
 set -eu
 nvim_bin="$(mise which nvim)"
-"$nvim_bin" --headless -u NONE -i NONE -l tests/smoke.lua
+"$nvim_bin" --headless -u NONE -i NONE -l tests/interactive.lua
 '''

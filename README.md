@@ -1,9 +1,8 @@
 # lsp-interactive.nvim
 
 Interactive LSP refactoring for Neovim without patching Neovim. The plugin
-will prompt for inputs to code actions, such as a destination file or a
-struct tag format. The language server defines the prompts, validates the
-answers, and computes the edits.
+prompts for inputs to code actions. The language server defines the prompts,
+validates the answers, and computes the edits.
 
 ## Requirements
 
@@ -25,16 +24,39 @@ vim.opt.runtimepath:prepend("/absolute/path/to/lsp-interactive.nvim")
 
 No setup call or plugin dependencies are required.
 
-## Status
+## Add Go struct tags
 
-The plugin loads but does not yet register commands or change Neovim's LSP
-behavior.
+Install `gopls` v0.24.0 and make sure `gopls` is on your `PATH`. If you do not
+already have a `gopls` configuration, add this to your `init.lua`:
 
-The planned integration does not depend on a specific language server. A server
-must advertise interactive command resolution in addition to supporting
-`workspace/executeCommand` to provide prompts. Ordinary commands do not need
-interactive resolution. **Add struct tags** in `gopls` is a test case, not a
-plugin dependency.
+```lua
+vim.lsp.config("gopls", {
+  cmd = { "gopls" },
+  filetypes = { "go" },
+  root_markers = { "go.work", "go.mod", ".git" },
+})
+vim.lsp.enable("gopls")
+```
+
+Start or restart the language server after loading the plugin.
+
+1. Place the cursor on a struct field or select multiple fields.
+2. Run `vim.lsp.buf.code_action()` and choose **Add struct tags**.
+3. Enter tag keys such as `json,xml`, then choose a naming style.
+
+The plugin uses `vim.ui.input` and `vim.ui.select`. Cancel either prompt to
+stop without applying edits.
+
+## Language server support
+
+The plugin advertises string and static choice (`enum`) prompts for clients
+started through `vim.lsp.enable()`. It uses the experimental LSP capability
+and does not require `gopls`. Servers without interactive command resolution
+keep Neovim's normal command behavior.
+
+If you start a client directly with `vim.lsp.start()`, merge
+`require("lsp-interactive").capabilities()` into the client configuration's
+`capabilities` table before starting the client.
 
 ## Development checks
 
@@ -49,7 +71,8 @@ mise run test
 
 Mise installs Neovim nightly, StyLua, Selene, and LuaLS. The lint task checks
 formatting, globals, and types. The test task loads the plugin as a native
-package in headless Neovim 0.13 or later.
+package and tests command resolution in headless Neovim. It does not need
+`gopls`.
 
 ## References
 
@@ -60,4 +83,4 @@ package in headless Neovim 0.13 or later.
 ## License
 
 [Apache License 2.0](LICENSE), matching the license for the Neovim prototype's
-Lua LSP code. This scaffold does not include code from the prototype.
+Lua LSP code.
