@@ -80,6 +80,11 @@ resolution with a mock server, adds struct tags with gopls after a validation
 retry, and uses the Dart analysis server to name a constructor and move a class
 to another open file.
 
+The real-server tests copy inputs from `tests/fixtures/<scenario>/` into a
+temporary workspace. After the refactor, the tests save the edited buffers and
+compare each file byte for byte with its adjacent `.golden` file. A mismatch
+prints a unified diff.
+
 ## References
 
 - [LSP interactive refactoring proposal](https://github.com/microsoft/language-server-protocol/issues/1164)

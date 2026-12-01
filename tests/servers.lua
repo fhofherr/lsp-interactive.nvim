@@ -7,10 +7,7 @@ local cases = {
   gopls = {
     cmd = { executable },
     filetype = "go",
-    files = {
-      ["go.mod"] = { "module example.test/tags", "", "go 1.27" },
-      ["tags.go"] = { "package tags", "", "type User struct {", "\tFirstName string", "}" },
-    },
+    files = { "go.mod", "tags.go" },
     source = "tags.go",
     cursor = { 4, 1 },
     action = "Add struct tags",
@@ -19,60 +16,52 @@ local cases = {
       { default = "bad key", error = "cannot contain", answer = "json,xml" },
     },
     choices = { "snakecase", "snakecase" },
-    expected = {
-      "package tags",
-      "",
-      "type User struct {",
-      '\tFirstName string `json:"first_name" xml:"first_name"`',
-      "}",
-    },
   },
   dart = {
     cmd = { executable, "language-server", "--protocol=lsp" },
     -- Start analyzing the project on didOpen instead of scanning the workspace first.
     init_options = { onlyAnalyzeProjectsWithOpenFiles = true },
     filetype = "dart",
-    files = {
-      ["pubspec.yaml"] = { "name: constructor_test", "environment:", "  sdk: ^3.14.0" },
-      ["user.dart"] = { "class User {", "  User();", "}", "", "final user = User();" },
-    },
+    files = { "pubspec.yaml", "user.dart" },
     source = "user.dart",
     cursor = { 2, 6 },
     action = "Add a name to the constructor",
     inputs = { { default = "name", answer = "create" } },
-    expected = { "class User {", "  User.create();", "}", "", "final user = User.create();" },
   },
   dart_move = {
     filetype = "dart",
-    files = {
-      ["pubspec.yaml"] = { "name: move_test", "environment:", "  sdk: ^3.14.0" },
-      ["main.dart"] = { "final user = User();", "class User {}" },
-      ["model.dart"] = { "// Models." },
-    },
+    files = { "pubspec.yaml", "main.dart", "model.dart" },
     source = "main.dart",
+    destination = "model.dart",
     cursor = { 2, 6 },
     action = "Move 'User' to file",
     inputs = { { default = "user.dart", answer = "model.dart", completion = "file" } },
-    expected = { "import 'model.dart';", "", "final user = User();" },
-    destination = { path = "model.dart", expected = { "// Models.", "", "class User {}" } },
   },
 }
 local case = assert(cases[scenario], "Unknown integration test scenario: " .. tostring(scenario))
 local server_options = assert(cases[server], "Unknown integration test server: " .. tostring(server))
 
+local fixtures = "tests/fixtures/" .. scenario
 local root = vim.fn.tempname()
 vim.fn.mkdir(root, "p")
 -- Neovim resolves symlinks in buffer paths. Use the same path for the LSP root.
 root = assert(vim.uv.fs_realpath(root))
-for path, lines in pairs(case.files) do
-  assert(vim.fn.writefile(lines, root .. "/" .. path) == 0, "Could not write " .. path)
+for _, path in ipairs(case.files) do
+  assert(vim.uv.fs_copyfile(fixtures .. "/" .. path, root .. "/" .. path))
 end
 
+local command_finished, command_error = false, nil
 vim.lsp.config(server, {
   cmd = server_options.cmd,
   filetypes = { case.filetype },
   root_dir = root,
   init_options = server_options.init_options,
+  handlers = {
+    ["workspace/executeCommand"] = function(err)
+      command_error = err
+      command_finished = true
+    end,
+  },
 })
 vim.lsp.enable(server)
 local function open(path)
@@ -81,7 +70,7 @@ local function open(path)
   return vim.api.nvim_get_current_buf()
 end
 -- Dart's open-file analysis mode omits edits to destinations that are not open.
-local destination_bufnr = case.destination and open(case.destination.path)
+local destination_bufnr = case.destination and open(case.destination)
 local bufnr = open(case.source)
 local timeout = 30000
 assert(
@@ -123,24 +112,38 @@ vim.ui.select = function(items, _, callback)
   error("Missing code action or form choice: " .. vim.inspect(items))
 end
 
-local function lines(buf)
-  return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+local function read_bytes(path)
+  local file = assert(io.open(path, "rb"))
+  local bytes = assert(file:read("*a"))
+  file:close()
+  return bytes
 end
+
+local function check_snapshot(buf, path)
+  vim.api.nvim_buf_call(buf, function()
+    vim.cmd.write({ mods = { silent = true, noautocmd = true } })
+  end)
+  local snapshot = fixtures .. "/" .. path .. ".golden"
+  local expected, actual = read_bytes(snapshot), read_bytes(root .. "/" .. path)
+  if actual ~= expected then
+    local diff = vim.text.diff(expected, actual, { ctxlen = 3 })
+    error(("Snapshot mismatch:\n--- %s\n+++ actual/%s\n%s"):format(snapshot, path, diff))
+  end
+end
+
 vim.api.nvim_win_set_cursor(0, case.cursor)
 vim.lsp.buf.code_action()
-local edited = vim.wait(timeout, function()
-  return vim.deep_equal(case.expected, lines(bufnr))
-    and (not destination_bufnr or vim.deep_equal(case.destination.expected, lines(destination_bufnr)))
-end)
 assert(
-  edited,
-  ("%s did not apply %s. Source: %s; destination: %s"):format(
-    server,
-    case.action,
-    vim.inspect(lines(bufnr)),
-    vim.inspect(destination_bufnr and lines(destination_bufnr))
-  )
+  vim.wait(timeout, function()
+    return command_finished
+  end),
+  server .. " did not finish " .. case.action
 )
+assert(not command_error, vim.inspect(command_error))
 assert(input_count == #case.inputs, "Unexpected number of input prompts")
 assert(choice_count == #choices, "Unexpected number of choice prompts")
-print(server .. ": " .. case.action .. " applied the expected edits")
+check_snapshot(bufnr, case.source)
+if destination_bufnr then
+  check_snapshot(destination_bufnr, case.destination)
+end
+print(server .. ": " .. case.action .. " matched the snapshots")

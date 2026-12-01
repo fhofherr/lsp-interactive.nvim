@@ -1,0 +1,5 @@
+package tags
+
+type User struct {
+	FirstName string `json:"first_name" xml:"first_name"`
+}

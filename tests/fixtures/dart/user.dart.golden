@@ -1,0 +1,5 @@
+class User {
+  User.create();
+}
+
+final user = User.create();
